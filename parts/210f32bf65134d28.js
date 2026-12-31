@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WalkMap } from 'walk';
 import { CatMind } from 'cat';
+import { Gait } from 'gait';
 import { CatBody, CatShadow } from 'catbody';
 import { Flock } from 'birds';
 import { BirdBodies } from 'birdbody';
@@ -233,7 +234,7 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   // ---------- walking
   // the cat only uses the windows marked for it in world.json; `day` is the daylight measured there in Blender
   const catTrees = W.trees.map((t) => [t.x, t.y]), CATS = [['cat', 'west', {}], ['cat2', 'big', { you: 0.8, outside: 1.35, wash: 0.8, slow: 1.7 }]].map(([file, house, nature]) => { const windows = W.catWindows.filter((w) => w.cat && w.house === house); return { file, windows, mind: new CatMind(windows, catTrees, Math.random, nature) }; });
-  const map = new WalkMap(W); let pos, yaw, pitch, on = false, eye = 1.65, step = 0; const vel = [0, 0], keys = {}, joy = [0, 0];
+  const map = new WalkMap(W); let pos, yaw, pitch, on = false, eye = 1.65, step = 0; const vel = [0, 0], keys = {}, joy = [0, 0], gait = new Gait(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1);
   const reset = () => { pos = [W.spawn.x, W.spawn.y]; yaw = W.spawn.yaw * Math.PI / 180; pitch = 0.03; vel[0] = vel[1] = 0; }; reset();   // yaw: compass bearing, 0 = north
   const look = (dx, dy, k = 0.0022) => { yaw += dx * k; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * k)); }, cv = renderer.domElement;
   const lock = () => { try { const p = cv.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* dragging still works */ } };
@@ -295,10 +296,10 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   function advance(dt) {
     const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) + joy[1], s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy[0], l = Math.max(1, Math.hypot(f, s)), v = keys.ShiftLeft || keys.ShiftRight ? 4.2 : 1.9 + 1.3 * Math.max(0, Math.min(1, (Math.hypot(...joy) - 0.85) / 0.15)), sy = Math.sin(yaw), cy = Math.cos(yaw), k = 1 - Math.exp(-dt * 9);
     vel[0] += ((sy * f + cy * s) / l * v - vel[0]) * k; vel[1] += ((cy * f - sy * s) / l * v - vel[1]) * k;
-    const q = map.move(pos, vel[0] * dt, vel[1] * dt), d = Math.hypot(q[0] - pos[0], q[1] - pos[1]); pos = q; step += d;
+    const q = map.move(pos, vel[0] * dt, vel[1] * dt), d = Math.hypot(q[0] - pos[0], q[1] - pos[1]); pos = q; step += d; gait.update(dt, d);
   }
   let lx = 1e9, ly = 1e9;
-  function draw() { camera.position.copy(V(pos[0], pos[1], (G.eye || eye) + Math.sin(step * 4.1) * 0.012)); camera.rotation.set(pitch, -yaw, 0); if (G.fix) { const [p, q] = G.fix; camera.position.copy(V(...p)); camera.lookAt(V(...q)); yaw = Math.atan2(q[0] - p[0], q[1] - p[1]); pos = [p[0], p[1]]; } sky.position.copy(camera.position); if (Math.hypot(pos[0] - lx, pos[1] - ly) > 0.8) { lx = pos[0]; ly = pos[1]; setLods(lx, ly); } fillGrass(pos[0], pos[1], yaw); renderer.render(scene, camera); }
+  function draw() { camera.position.copy(V(pos[0] + Math.cos(yaw) * gait.side, pos[1] - Math.sin(yaw) * gait.side, (G.eye || eye) + gait.up)); camera.rotation.set(pitch + gait.pitch, -yaw + (gait.yaw || 0), -gait.roll); if (G.fix) { const [p, q] = G.fix; camera.position.copy(V(...p)); camera.lookAt(V(...q)); yaw = Math.atan2(q[0] - p[0], q[1] - p[1]); pos = [p[0], p[1]]; } sky.position.copy(camera.position); if (Math.hypot(pos[0] - lx, pos[1] - ly) > 0.8) { lx = pos[0]; ly = pos[1]; setLods(lx, ly); } fillGrass(pos[0], pos[1], yaw); renderer.render(scene, camera); }
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now; time.value = now / 1000; if (on) advance(dt); live(dt); draw(); spot(dt);
     if (++frames === 60) { const fps = 60000 / (now - t0); G.fps = fps; t0 = now; frames = 0; if (document.visibilityState === 'visible' && ++warm > 2 && fps < 40 && ratio > 0.8) { if (++slow > 1) { ratio *= 0.84; slow = 0; size(); } } else slow = 0; }
@@ -306,6 +307,6 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   status('Casting the shadows…'); await tick(); setLods(0, 0, true); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); shU.tSh.value = sun.shadow.map.depthTexture; lx = 1e9; for (const K of CATS) K.mind.settle(pos); live(0.02); draw();
   renderer.setAnimationLoop(frame); el('go').disabled = false; status('Start walking'); window.READY = true;
   // for testing
-  Object.assign(G, { go(x, y, bearing, p = 0) { pos = [x, y]; yaw = bearing * Math.PI / 180; pitch = p; }, start, size, draw, hold: (k, v) => { keys[k] = v; }, spot, again, inView, sim(sec) { for (let i = 0; i < sec * 60; i++) { advance(1 / 60); live(1 / 60); } return pos; }, camera, info: () => ({ ...renderer.info.render, ratio, fps: G.fps }), map, scene, renderer, sun, glass: GLASS, cats: CATS, mind: CATS[0].mind, body: CATS[0].body, live, lods, root, grass, flock });
+  Object.assign(G, { go(x, y, bearing, p = 0) { pos = [x, y]; yaw = bearing * Math.PI / 180; pitch = p; }, start, size, draw, hold: (k, v) => { keys[k] = v; }, spot, again, inView, sim(sec) { for (let i = 0; i < sec * 60; i++) { advance(1 / 60); live(1 / 60); } return pos; }, camera, info: () => ({ ...renderer.info.render, ratio, fps: G.fps }), map, scene, renderer, sun, glass: GLASS, cats: CATS, mind: CATS[0].mind, body: CATS[0].body, live, lods, root, grass, flock, gait });
   Object.defineProperties(G, { pos: { get: () => pos }, cat: { get: () => CATS.map(({ mind: c, windows: w }) => (c.at < 0 ? 'walking to ' + w[c.goal].name : w[c.at].name + ', ' + c.mood)).join(' | ') } });
 })().catch((e) => { status('The garden could not be loaded'); window.FAIL = String(e.stack || e); console.error(e); });
