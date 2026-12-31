@@ -14,7 +14,7 @@ renderer.toneMapping = THREE.CustomToneMapping;   // Blender's own film curve, s
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `uniform highp sampler3D tLut;
 vec3 CustomToneMapping( vec3 color ) { vec3 p = clamp((log2(max(color, vec3(1e-6)) / .18) + 10.) / 15., 0., 1.); vec3 c = texture(tLut, (p * 47. + .5) / 48.).rgb; return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }`);
 const LUT = { value: null };
-document.body.prepend(renderer.domElement);
+document.getElementById('still').after(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.08, 900); camera.rotation.order = 'YXZ';
 const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; scene.add(root); root.updateMatrixWorld(true);  // everything inside is in plan metres: x east, y north, z up
 const V = (x, y, z = 0) => new THREE.Vector3(x, z, -y), G = window.GAME = {};
@@ -238,7 +238,8 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   const reset = () => { pos = [W.spawn.x, W.spawn.y]; yaw = W.spawn.yaw * Math.PI / 180; pitch = 0.03; vel[0] = vel[1] = 0; }; reset();   // yaw: compass bearing, 0 = north
   const look = (dx, dy, k = 0.0022) => { yaw += dx * k; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * k)); }, cv = renderer.domElement;
   const lock = () => { try { const p = cv.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* dragging still works */ } };
-  const start = () => { on = true; el('intro').hidden = true; el('found').hidden = false; el('hint').hidden = false; for (const k in keys) keys[k] = 0; el('go').blur(); if (!touch) lock(); else { el('stick').hidden = false; setTimeout(() => { el('hint').style.opacity = 0; }, 6000); } }; el('go').onclick = start;
+  const leave = (id) => { const e = el(id); e.classList.add('bye'); setTimeout(() => { e.hidden = true; e.classList.remove('bye'); }, 450); };
+  const start = () => { on = true; if (!el('intro').hidden) leave('intro'); el('found').hidden = false; el('hint').hidden = false; for (const k in keys) keys[k] = 0; el('go').blur(); if (!touch) lock(); else { el('stick').hidden = false; setTimeout(() => { el('hint').style.opacity = 0; }, 6000); } }; el('go').onclick = start;
   const hint = () => { el('hint').textContent = document.pointerLockElement ? 'WASD to walk · Shift to hurry · Esc to free the mouse' : touch ? 'Circle: walk · Anywhere else: look' : 'Click to look around · WASD to walk'; }; hint(); document.addEventListener('pointerlockchange', hint);
   addEventListener('keydown', (e) => { keys[e.code] = 1; if (e.code === 'KeyR') reset(); if (/Arrow|Space/.test(e.code)) e.preventDefault(); });
   addEventListener('keyup', (e) => { keys[e.code] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
@@ -289,7 +290,7 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   const find = (K) => { K.found = true; const n = CATS.filter((k) => k.found).length, i = CATS.indexOf(K); K.tile.classList.replace('miss', 'got'); el('row').setAttribute('aria-label', n + ' of ' + CATS.length + ' cats found'); say('Gevonden!', 'You found ' + NAMES[i] + '! ' + (n < CATS.length ? 'Now look for ' + NAMES[1 - i] + '.' : '')); if (n === CATS.length) finish.t = setTimeout(finish, 2600); };
   const finish = () => { on = false; vel[0] = vel[1] = 0; fingers.clear(); stick(0); document.exitPointerLock?.(); for (const id of ['found', 'hint', 'stick']) el(id).hidden = true; el('done').hidden = false; el('done').focus({ preventScroll: true }); };
   const again = () => { clearTimeout(finish.t); for (const K of CATS) { K.found = false; K.look = 0; K.tile.classList.replace('got', 'miss'); for (const q of K.dots) q.seen = false; } el('row').setAttribute('aria-label', '0 of 2 cats found'); el('say').classList.remove('on'); reset(); };
-  el('keep').onclick = () => { el('done').hidden = true; start(); }; el('more').onclick = () => { el('done').hidden = true; again(); start(); };
+  el('keep').onclick = () => { leave('done'); start(); }; el('more').onclick = () => { leave('done'); again(); start(); };
 
   let ratio = Math.min(devicePixelRatio, touch ? 1.5 : 2), slow = 0, frames = 0, t0 = performance.now(), last = t0, warm = 0;
   const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = G.fov || (camera.aspect < 1 ? 74 : 62); camera.updateProjectionMatrix(); }; addEventListener('resize', size); size();
@@ -306,6 +307,7 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   }
   status('Casting the shadows…'); await tick(); setLods(0, 0, true); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); shU.tSh.value = sun.shadow.map.depthTexture; lx = 1e9; for (const K of CATS) K.mind.settle(pos); live(0.02); draw();
   renderer.setAnimationLoop(frame); el('go').disabled = false; status('Start walking'); window.READY = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => { el('still').style.setProperty('--b', '0px'); document.body.classList.add('ready'); setTimeout(() => el('still').remove(), 2200); })); // the live view melts into the picture of itself
   // for testing
   Object.assign(G, { go(x, y, bearing, p = 0) { pos = [x, y]; yaw = bearing * Math.PI / 180; pitch = p; }, start, size, draw, hold: (k, v) => { keys[k] = v; }, spot, again, inView, sim(sec) { for (let i = 0; i < sec * 60; i++) { advance(1 / 60); live(1 / 60); } return pos; }, camera, info: () => ({ ...renderer.info.render, ratio, fps: G.fps }), map, scene, renderer, sun, glass: GLASS, cats: CATS, mind: CATS[0].mind, body: CATS[0].body, live, lods, root, grass, flock, gait });
   Object.defineProperties(G, { pos: { get: () => pos }, cat: { get: () => CATS.map(({ mind: c, windows: w }) => (c.at < 0 ? 'walking to ' + w[c.goal].name : w[c.at].name + ', ' + c.mood)).join(' | ') } });
