@@ -9,12 +9,12 @@ export class CatMind {
   say(x) { this.log.push([+this.time.toFixed(1), x]); if (this.log.length > 400) this.log.shift(); }
   pick(o) { let s = 0; for (const k in o) s += Math.max(0, o[k]); let r = this.rnd() * s; for (const k in o) { r -= Math.max(0, o[k]); if (r <= 0) return k; } return Object.keys(o)[0]; }
   // how well you can be seen from a window: -1 = not at all
-  score(w, p) { const dx = p[0] - w.glass[0], dy = p[1] - w.glass[1], d = Math.hypot(dx, dy) || 1, f = (dx * w.n[0] + dy * w.n[1]) / d; return f < 0.12 ? -1 : f * 1.2 + 6 / (d + 4) - w.floor * 0.35; }
+  score(w, p) { const dx = p[0] - w.glass[0], dy = p[1] - w.glass[1], d = Math.hypot(dx, dy) || 1, f = (dx * w.n[0] + dy * w.n[1]) / d; return f < 0.12 ? -1 : f * 1.2 + 6 / (d + 4) - w.floor * 0.5; }
   // how far you are to the side of a window, in metres; windows side by side in one wall are compared by this, because their views are nearly equal
   side(w, p) { return Math.abs((p[0] - w.glass[0]) * -w.n[1] + (p[1] - w.glass[1]) * w.n[0]); }
   pair(a, b) { return a.floor === b.floor && a.n[0] * b.n[0] + a.n[1] * b.n[1] > 0.98; }
   best(p) { let b = -1, s = -0.99; this.windows.forEach((w, i) => { const q = this.score(w, p); if (q > s) { s = q; b = i; } }); if (b < 0) return b; const f = this.windows[b]; this.windows.forEach((w, i) => { if (this.pair(w, f) && this.score(w, p) > 0 && this.side(w, p) < this.side(this.windows[b], p)) b = i; }); return b; }
-  better(b, p) { if (b < 0 || b === this.at) return false; const w = this.windows[b], a = this.windows[this.at]; return this.pair(w, a) ? this.score(a, p) <= 0 || this.side(a, p) - this.side(w, p) > 0.35 * Math.hypot(a.glass[0] - w.glass[0], a.glass[1] - w.glass[1]) : this.score(w, p) - this.score(a, p) > 0.18; }
+  better(b, p) { if (b < 0 || b === this.at) return false; const w = this.windows[b], a = this.windows[this.at]; return this.pair(w, a) ? this.score(a, p) <= 0 || this.side(a, p) - this.side(w, p) > 0.35 * Math.hypot(a.glass[0] - w.glass[0], a.glass[1] - w.glass[1]) : this.score(w, p) - this.score(a, p) > (a.floor > w.floor ? 0 : 0.12); }
   sit(i) { const w = this.windows[i]; this.at = this.goal = i; this.state = 'sit'; this.pos = [...w.seat]; this.face = this.home = Math.atan2(w.n[1], w.n[0]); this.path = null; }
   settle(p) { this.sit(Math.max(0, this.best(p))); }
   // a way through the house: off the sill, across the room, up again. The stairs are out of sight, so another floor just takes longer.
