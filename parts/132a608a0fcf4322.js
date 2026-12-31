@@ -1,0 +1,71 @@
+// The cat's mind. It lives its own life in the small house: it is curious about you, but it also watches the sky, birds and trees,
+// washes, dozes and wanders. It decides what it wants; where() and look() tell the body what to do.
+const TAU = Math.PI * 2, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), near = (a, b, k) => a + (b - a) * k;
+export class CatMind {
+  constructor(windows, trees, rnd = Math.random) {
+    this.windows = windows; this.trees = trees; this.rnd = rnd; this.at = -1; this.goal = -1; this.state = 'sit'; this.interest = 0.9; this.energy = 0.9; this.mood = 'you'; this.moodT = 3; this.wait = 0; this.still = 0; this.time = 0; this.birds = null;
+    this.pos = [0, 0, 0]; this.face = 0; this.hy = 0; this.hp = 0; this.path = null; this.hop = 0; this.gait = 0; this.speed = 0; this.crouch = 0; this.dir = 0; this.pitch = 0; this.log = [];
+  }
+  say(x) { this.log.push([+this.time.toFixed(1), x]); if (this.log.length > 400) this.log.shift(); }
+  pick(o) { let s = 0; for (const k in o) s += Math.max(0, o[k]); let r = this.rnd() * s; for (const k in o) { r -= Math.max(0, o[k]); if (r <= 0) return k; } return Object.keys(o)[0]; }
+  // how well you can be seen from a window: -1 = not at all
+  score(w, p) { const dx = p[0] - w.glass[0], dy = p[1] - w.glass[1], d = Math.hypot(dx, dy) || 1, f = (dx * w.n[0] + dy * w.n[1]) / d; return f < 0.12 ? -1 : f * 1.2 + 6 / (d + 4) - w.floor * 0.35; }
+  best(p) { let b = -1, s = -0.99; this.windows.forEach((w, i) => { const q = this.score(w, p); if (q > s) { s = q; b = i; } }); return b; }
+  sit(i) { const w = this.windows[i]; this.at = this.goal = i; this.state = 'sit'; this.pos = [...w.seat]; this.face = this.home = Math.atan2(w.n[1], w.n[0]); this.path = null; }
+  settle(p) { this.sit(Math.max(0, this.best(p))); }
+  // a way through the house: off the sill, across the room, up again. The stairs are out of sight, so another floor just takes longer.
+  go(i) {
+    const w = this.windows[i], a = this.pos, base = (z) => (z > 2.5 ? 2.6 : 0.02), fa = base(a[2]), fb = base(w.seat[2]), P = [], inn = (s, n, d) => [s[0] - n[0] * d, s[1] - n[1] * d], from = this.at >= 0 ? this.windows[this.at] : null;
+    let q = [a[0], a[1]]; if (from && a[2] - fa > 0.12) { q = inn(a, from.n, 0.62); P.push({ hop: 1, to: [...q, fa] }); } const e = inn(w.seat, w.n, w.seat[2] - fb > 0.12 ? 0.62 : 0.01);
+    if (fa !== fb) { const c = [1.3, -2.2]; P.push({ to: [...c, fa] }, { stairs: 4, to: [...c, fb] }); } else { const m = inn([(q[0] + e[0]) / 2, (q[1] + e[1]) / 2], w.n, 0.5); if (Math.hypot(q[0] - e[0], q[1] - e[1]) > 2) P.push({ to: [...m, fa] }); }
+    P.push({ to: [...e, fb] }); if (w.seat[2] - fb > 0.12) P.push({ hop: 1, to: [...w.seat], face: Math.atan2(w.n[1], w.n[0]) }); this.path = P; this.goal = i; this.state = 'go'; this.at = -1; this.leg = null; this.say('to ' + w.name);
+  }
+  newMood(p) {
+    const w = this.windows[this.at], seen = this.score(w, p) > 0, day = this.energy, I = this.interest, was = this.mood, d = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]);
+    this.mood = this.pick({ you: seen ? 0.5 + I * 3.2 + (d < 6 ? 0.8 : 0) : 0, sky: 0.75, bird: was === 'bird' ? 0.1 : 0.5, trees: 0.95, room: 0.25, wash: was === 'wash' ? 0 : 0.35 + (1 - I) * 0.5, doze: day < 0.45 && I < 0.5 ? 1.6 : 0.04, wander: I < 0.45 ? 0.55 : 0.08 });
+    this.moodT = { you: 4 + this.rnd() * 7, sky: 3 + this.rnd() * 5, bird: 3.5 + this.rnd() * 3, trees: 3 + this.rnd() * 6, room: 1.5 + this.rnd() * 2, wash: 5 + this.rnd() * 6, doze: 12 + this.rnd() * 20, wander: 0.1 }[this.mood];
+    const a = Math.atan2(w.n[1], w.n[0]), o = [w.glass[0], w.glass[1]];
+    if (this.mood === 'sky') this.spot = [o[0] + Math.cos(a + (this.rnd() - 0.5) * 1.5) * 30, o[1] + Math.sin(a + (this.rnd() - 0.5) * 1.5) * 30, 14 + this.rnd() * 14];
+    if (this.mood === 'trees') { const c = this.trees.filter((t) => { const x = t[0] - o[0], y = t[1] - o[1], r = Math.hypot(x, y); return r < 40 && r > 3 && (x * w.n[0] + y * w.n[1]) / r > 0.35; }); if (c.length) { const t = c[(this.rnd() * c.length) | 0]; this.spot = [t[0], t[1], 2.5 + this.rnd() * 3.5]; } else this.mood = 'sky', this.spot = [o[0] + w.n[0] * 30, o[1] + w.n[1] * 30, 18]; }
+    if (this.mood === 'bird') { const s = this.rnd() < 0.5 ? 1 : -1; this.birds = { a: a - s * 0.9, v: s * 1.8 / this.moodT, h: 0.28 + this.rnd() * 0.25 }; }
+    if (this.mood === 'room') this.spot = [this.pos[0] - w.n[0] * 0.3 + (this.rnd() - 0.5) * 3, this.pos[1] - w.n[1] * 0.3 + (this.rnd() - 0.5) * 3, this.pos[2] - 0.3];
+    if (this.mood !== was) this.say(this.mood);
+  }
+  update(p, dt) {
+    if (this.at < 0 && this.state === 'sit') this.settle(p); this.time += dt; const v = this.last ? Math.hypot(p[0] - this.last[0], p[1] - this.last[1]) / Math.max(dt, 1e-4) : 0; this.last = [p[0], p[1]];
+    const d = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]), moving = v > 0.4; this.still = moving ? 0 : this.still + dt;
+    this.interest = clamp(this.interest + (moving ? 0.10 * (d < 18 ? 1 : 0.35) : -0.022) * dt, 0.08, 1); this.energy = clamp(this.energy + (this.mood === 'doze' && this.state === 'sit' ? 0.03 : this.state === 'go' ? -0.012 : -0.004) * dt, 0, 1);
+    if (this.state === 'go') this.walk(dt); else {
+      const now = this.score(this.windows[this.at], p), b = this.best(p), gain = b < 0 ? -1 : this.score(this.windows[b], p) - now; this.moodT -= dt;
+      // you moved somewhere it can see better from another window: a cat-like pause, longer when it is less interested
+      if (b !== this.at && gain > 0.18 && this.mood !== 'doze') { this.wait += dt * (0.25 + this.interest); if (this.wait > 1.1) { this.wait = 0; this.go(b); this.mood = 'you'; this.moodT = 5; } } else this.wait = 0;
+      if (this.state === 'sit') {
+        if (this.mood === 'doze' && moving && d < 9) { this.moodT = Math.min(this.moodT, 0.4); this.mood = 'you'; this.moodT = 6; this.say('wakes up'); }
+        if (this.mood !== 'you' && this.mood !== 'doze' && moving && d < 7 && this.rnd() < dt * 0.9) { this.mood = 'you'; this.moodT = 4 + this.rnd() * 4; this.say('notices you'); }
+        if (this.moodT <= 0) this.newMood(p);
+        if (this.mood === 'wander') { const same = this.windows.map((w, i) => i).filter((i) => i !== this.at); this.go(same[(this.rnd() * same.length) | 0]); this.mood = 'sky'; this.moodT = 0; this.stay = 1; }
+      }
+    }
+    this.aim(p, dt); return this;
+  }
+  walk(dt) {
+    const L = this.path[0]; if (!L) { const i = this.goal; this.at = i; this.state = 'sit'; this.home = Math.atan2(this.windows[i].n[1], this.windows[i].n[0]); this.pos = [...this.windows[i].seat]; this.gait = 0; this.hop = 0; this.say('sits at ' + this.windows[i].name); this.moodT = Math.max(this.moodT, 1); return; }
+    if (!this.leg) this.leg = { t: 0, from: [...this.pos] }; const g = this.leg, to = L.to, dx = to[0] - g.from[0], dy = to[1] - g.from[1], len = Math.hypot(dx, dy); g.t += dt; let done = false;
+    if (L.stairs) { done = g.t > L.stairs; this.hidden = !done; if (done) this.pos = [...to]; }
+    else if (L.hop) { // gather, leap, land
+      const pre = 0.42, D = 0.42, q = clamp((g.t - pre) / D, 0, 1), up = to[2] > g.from[2]; this.dir = L.face ?? Math.atan2(dy, dx); const tn = clamp(wrap(this.dir - this.face), -7 * dt, 7 * dt); this.face += tn; this.gait = near(this.gait, 0, Math.min(1, dt * 12)); this.crouch = g.t < pre ? Math.sin(clamp(g.t / pre, 0, 1) * Math.PI / 2) * (Math.abs(wrap(this.dir - this.face)) < 1.2 ? 1 : 0.4) : Math.max(0, 1 - q * 5);
+      const e = q * q * (3 - 2 * q); this.pos = [near(g.from[0], to[0], e), near(g.from[1], to[1], e), near(g.from[2], to[2], q) + Math.sin(q * Math.PI) * (up ? 0.22 : 0.08)]; this.hop = Math.sin(q * Math.PI) * (q > 0 ? 1 : 0); this.pitch = q > 0 && q < 1 ? (up ? -1 : 1) * Math.cos(q * Math.PI * 0.5) * 0.55 : 0; done = g.t > pre + D + 0.1; if (done) { this.hop = 0; this.pitch = 0; this.crouch = 0; }
+    } else { const rx = to[0] - this.pos[0], ry = to[1] - this.pos[1], r = Math.hypot(rx, ry), want = Math.atan2(ry, rx), off = wrap(want - this.face); this.face += clamp(off, -4.5 * dt, 4.5 * dt); this.speed = near(this.speed, Math.abs(off) > 1 ? 0.25 : Math.min(1.25, 0.3 + r * 1.6), Math.min(1, dt * 5)); const s = Math.min(r, this.speed * dt); if (r > 1e-3) { this.pos[0] += rx / r * s; this.pos[1] += ry / r * s; } this.pos[2] = to[2]; this.gait = near(this.gait, clamp(this.speed / 1.1, 0.35, 1), Math.min(1, dt * 6)); this.crouch = 0; this.stride = s; done = r < 0.03 || len < 0.03; }
+    if (done) { this.path.shift(); this.leg = null; this.hidden = false; }
+  }
+  // eyes and head: a quick turn, then stillness, the way cats do it
+  aim(p, dt) {
+    const o = [this.pos[0], this.pos[1], this.pos[2] + 0.33]; let t = null, wash = 0; this.lids = 0; this.pupil = 0.3;
+    if (this.state === 'go') t = this.mood === 'you' && this.score(this.windows[this.goal], p) > 0 ? null : null;
+    else if (this.mood === 'you') { t = [p[0], p[1], 1.6]; this.pupil = this.interest > 0.7 ? 0.65 : 0.35; } else if (this.mood === 'bird') { const b = this.birds; b.a += b.v * dt; t = [o[0] + Math.cos(b.a) * 20, o[1] + Math.sin(b.a) * 20, o[2] + 20 * (b.h + Math.sin(this.time * 2.7) * 0.05)]; this.pupil = 0.85; } else if (this.mood === 'wash') wash = 1; else if (this.mood !== 'doze') t = this.spot;
+    let y = 0, q = 0; if (t) { y = wrap(Math.atan2(t[1] - o[1], t[0] - o[0]) - this.face); q = -Math.atan2(t[2] - o[2], Math.hypot(t[0] - o[0], t[1] - o[1])); }
+    if (this.state === 'sit') { const body = clamp(wrap((t && this.mood !== 'room' ? Math.atan2(t[1] - o[1], t[0] - o[0]) : this.home) - this.home), -0.5, 0.5); this.face += clamp(wrap(this.home + body - this.face), -0.7 * dt, 0.7 * dt); }
+    if (wash) { const c = this.time * 0.9 % TAU; y = 0.55 * Math.sign(Math.sin(this.time * 0.23) || 1); q = 0.75 + Math.sin(this.time * 7.5) * 0.13; this.lids = 0.55 + 0.1 * Math.sin(c); } if (this.mood === 'doze' && this.state === 'sit') { q = 0.28 + Math.sin(this.time * 0.8) * 0.03; this.lids = 1; }
+    this.over = clamp(y, -1.9, 1.9) - clamp(y, -1.25, 1.25); y = clamp(y, -1.25, 1.25); q = clamp(q, -0.75, 0.95); const e = Math.hypot(y - this.hy, q - this.hp), fast = wash ? 10 : this.mood === 'bird' ? 9 : e > 0.25 ? 7 : 3; const k = 1 - Math.exp(-dt * fast); if (e > 0.03 || wash) { this.hy += (y - this.hy) * k; this.hp += (q - this.hp) * k; }
+  }
+}
