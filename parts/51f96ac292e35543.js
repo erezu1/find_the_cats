@@ -9,12 +9,12 @@ export class CatMind {
   say(x) { this.log.push([+this.time.toFixed(1), x]); if (this.log.length > 400) this.log.shift(); }
   pick(o) { let s = 0; for (const k in o) s += Math.max(0, o[k]); let r = this.rnd() * s; for (const k in o) { r -= Math.max(0, o[k]); if (r <= 0) return k; } return Object.keys(o)[0]; }
   // how well you can be seen from a window: -1 = not at all
-  score(w, p) { const dx = p[0] - w.glass[0], dy = p[1] - w.glass[1], d = Math.hypot(dx, dy) || 1, f = (dx * w.n[0] + dy * w.n[1]) / d; return f < 0.12 ? -1 : f * 1.2 + 6 / (d + 4) - w.floor * 0.5; }
+  score(w, p) { const dx = p[0] - w.glass[0], dy = p[1] - w.glass[1], d = Math.hypot(dx, dy) || 1, f = (dx * w.n[0] + dy * w.n[1]) / d; return f < 0.12 ? -1 : f * 1.2 + 6 / (d + 4) - w.floor * 0.05; }
   // how far you are to the side of a window, in metres; windows side by side in one wall are compared by this, because their views are nearly equal
   side(w, p) { return Math.abs((p[0] - w.glass[0]) * -w.n[1] + (p[1] - w.glass[1]) * w.n[0]); }
   pair(a, b) { return a.floor === b.floor && a.n[0] * b.n[0] + a.n[1] * b.n[1] > 0.98; }
   best(p) { let b = -1, s = -0.99; this.windows.forEach((w, i) => { const q = this.score(w, p); if (q > s) { s = q; b = i; } }); if (b < 0) return b; const f = this.windows[b]; this.windows.forEach((w, i) => { if (this.pair(w, f) && this.score(w, p) > 0 && this.side(w, p) < this.side(this.windows[b], p)) b = i; }); return b; }
-  better(b, p) { if (b < 0 || b === this.at) return false; const w = this.windows[b], a = this.windows[this.at]; return this.pair(w, a) ? this.score(a, p) <= 0 || this.side(a, p) - this.side(w, p) > 0.35 * Math.hypot(a.glass[0] - w.glass[0], a.glass[1] - w.glass[1]) : this.score(w, p) - this.score(a, p) > (a.floor > w.floor ? 0 : 0.12); }
+  better(b, p) { if (b < 0 || b === this.at) return false; const w = this.windows[b], a = this.windows[this.at]; return this.pair(w, a) ? this.score(a, p) <= 0 || this.side(a, p) - this.side(w, p) > 0.35 * Math.hypot(a.glass[0] - w.glass[0], a.glass[1] - w.glass[1]) : this.score(a, p) <= -1 || this.score(w, p) - this.score(a, p) > 0.12; }
   sit(i) { const w = this.windows[i]; this.at = this.goal = i; this.state = 'sit'; this.pos = [...w.seat]; this.face = this.home = Math.atan2(w.n[1], w.n[0]); this.path = null; }
   settle(p) { this.sit(Math.max(0, this.best(p))); }
   // a way through the house: off the sill, across the room, up again. The stairs are out of sight, so another floor just takes longer.
@@ -26,7 +26,7 @@ export class CatMind {
   }
   newMood(p) {
     const w = this.windows[this.at], seen = this.score(w, p) > 0, day = this.energy, I = this.interest, was = this.mood, d = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]);
-    this.mood = this.pick({ you: seen ? 0.5 + I * 3.2 + (d < 6 ? 0.8 : 0) : 0, sky: 0.75, bird: was === 'bird' ? 0.1 : 0.5, trees: 0.95, room: 0.25, wash: was === 'wash' ? 0 : 0.35 + (1 - I) * 0.5, doze: day < 0.45 && I < 0.5 ? 1.6 : 0.04, wander: I < 0.45 ? 0.55 : 0.08 });
+    this.mood = this.pick({ you: seen ? 0.5 + I * 3.2 + (d < 6 ? 0.8 : 0) : 0, sky: 0.75, bird: was === 'bird' ? 0.1 : 0.5, trees: 0.95, room: 0.25, wash: was === 'wash' ? 0 : 0.35 + (1 - I) * 0.5, doze: day < 0.45 && I < 0.5 ? 1.6 : 0.04, wander: seen && d < 20 ? 0 : I < 0.45 ? 0.55 : 0.08 });
     this.moodT = { you: 4 + this.rnd() * 7, sky: 3 + this.rnd() * 5, bird: 3.5 + this.rnd() * 3, trees: 3 + this.rnd() * 6, room: 1.5 + this.rnd() * 2, wash: 5 + this.rnd() * 6, doze: 12 + this.rnd() * 20, wander: 0.1 }[this.mood];
     const a = Math.atan2(w.n[1], w.n[0]), o = [w.glass[0], w.glass[1]];
     if (this.mood === 'sky') this.spot = [o[0] + Math.cos(a + (this.rnd() - 0.5) * 1.5) * 30, o[1] + Math.sin(a + (this.rnd() - 0.5) * 1.5) * 30, 14 + this.rnd() * 14];
@@ -47,7 +47,7 @@ export class CatMind {
         if (this.mood === 'doze' && moving && d < 9) { this.moodT = Math.min(this.moodT, 0.4); this.mood = 'you'; this.moodT = 6; this.say('wakes up'); }
         if (this.mood !== 'you' && this.mood !== 'doze' && moving && d < 7 && this.rnd() < dt * 0.9) { this.mood = 'you'; this.moodT = 4 + this.rnd() * 4; this.say('notices you'); }
         if (this.moodT <= 0) this.newMood(p);
-        if (this.mood === 'wander') { const close = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]) < 15, same = this.windows.map((w, i) => i).filter((i) => i !== this.at && !(close && this.windows[i].floor)); this.go(same[(this.rnd() * same.length) | 0]); this.mood = 'sky'; this.moodT = 0; this.stay = 1; }
+        if (this.mood === 'wander') { const same = this.windows.map((w, i) => i).filter((i) => i !== this.at); this.go(same[(this.rnd() * same.length) | 0]); this.mood = 'sky'; this.moodT = 0; this.stay = 1; }
       }
     }
     this.aim(p, dt); return this;
