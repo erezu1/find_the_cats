@@ -5,7 +5,7 @@ export class CatMind {
   constructor(windows, trees, rnd = Math.random, nature = {}) {
     this.nature = { you: 1, outside: 1, wash: 1, slow: 1, ...nature };   // every cat has its own character
     this.windows = windows; this.trees = trees; this.rnd = rnd; this.at = -1; this.goal = -1; this.state = 'sit'; this.interest = 0.9; this.energy = 0.9; this.mood = 'you'; this.moodT = 3; this.wait = 0; this.still = 0; this.time = 0; this.birds = null;
-    this.pos = [0, 0, 0]; this.face = 0; this.hy = 0; this.hp = 0; this.path = null; this.hop = 0; this.gait = 0; this.speed = 0; this.crouch = 0; this.dir = 0; this.pitch = 0; this.log = [];
+    this.pos = [0, 0, 0]; this.face = 0; this.hy = 0; this.hp = 0; this.path = null; this.hop = 0; this.gait = 0; this.speed = 0; this.crouch = 0; this.twist = 0; this.turn = 0; this.bend = 0; this.om = 0; this.dir = 0; this.pitch = 0; this.log = [];
   }
   say(x) { this.log.push([+this.time.toFixed(1), x]); if (this.log.length > 400) this.log.shift(); }
   pick(o) { let s = 0; for (const k in o) s += Math.max(0, o[k]); let r = this.rnd() * s; for (const k in o) { r -= Math.max(0, o[k]); if (r <= 0) return k; } return Object.keys(o)[0]; }
@@ -53,24 +53,31 @@ export class CatMind {
     }
     this.aim(p, dt); return this;
   }
+  // turn towards a bearing: gathers speed, slows down again, and the spine bends into the turn
+  steer(to, max, dt) { const off = wrap(to - this.face), want = clamp(off * 7, -max, max); this.om += clamp(want - this.om, -22 * dt, 22 * dt); let s = this.om * dt; if (Math.abs(off) < 0.004 || Math.abs(s) > Math.abs(off)) { s = off; this.om = 0; } this.face += s; this.bend = near(this.bend, clamp(this.om * 0.17, -0.55, 0.55), Math.min(1, dt * 9)); return s; }
+  // turn on the spot, stepping round
+  pivot(to, dt) { const tn = this.steer(to, 3.4, dt); this.stride = Math.abs(tn) * 0.38; this.gait = near(this.gait, Math.abs(tn) > 2e-4 ? 0.5 : 0, Math.min(1, dt * 10)); this.turn = near(this.turn, clamp(this.om, -1, 1), Math.min(1, dt * 12)); }
   walk(dt) {
-    const L = this.path[0]; if (!L) { const i = this.goal; this.at = i; this.state = 'sit'; this.home = Math.atan2(this.windows[i].n[1], this.windows[i].n[0]); this.pos = [...this.windows[i].seat]; this.gait = 0; this.hop = 0; this.sat = 0; this.say('sits at ' + this.windows[i].name); this.moodT = Math.max(this.moodT, 1); return; }
+    const L = this.path[0]; if (!L) { const i = this.goal, home = Math.atan2(this.windows[i].n[1], this.windows[i].n[0]); if (Math.abs(wrap(home - this.face)) > 0.015) { this.pivot(home, dt); return; } this.at = i; this.state = 'sit'; this.home = Math.atan2(this.windows[i].n[1], this.windows[i].n[0]); this.pos = [...this.windows[i].seat]; this.gait = 0; this.hop = 0; this.sat = 0; this.say('sits at ' + this.windows[i].name); this.moodT = Math.max(this.moodT, 1); return; }
     this.stride = 0; if (this.up > 0) { this.up -= dt; this.gait = 0; return; } // first stand up
     if (!this.leg) this.leg = { t: 0, from: [...this.pos] }; const g = this.leg, to = L.to, dx = to[0] - g.from[0], dy = to[1] - g.from[1], len = Math.hypot(dx, dy); g.t += dt; let done = false;
     if (L.stairs) { done = g.t > L.stairs; this.hidden = !done; if (done) this.pos = [...to]; }
     else if (L.hop) { // gather, leap, land
-      g.pre ??= Math.max(0.42, Math.abs(wrap((L.face ?? Math.atan2(dy, dx)) - this.face)) / 5.5 + 0.3); const pre = g.pre, D = 0.42, q = clamp((g.t - pre) / D, 0, 1), up = to[2] > g.from[2]; this.dir = L.face ?? Math.atan2(dy, dx); const tn = clamp(wrap(this.dir - this.face), -5.5 * dt, 5.5 * dt); this.face += tn; this.stride = Math.abs(tn) * 0.13; this.gait = near(this.gait, Math.abs(tn) > 1e-4 ? 0.5 : 0, Math.min(1, dt * 12)); // the feet step round while turning this.crouch = g.t < pre ? Math.sin(clamp((g.t - pre + 0.3) / 0.3, 0, 1) * Math.PI / 2) * (Math.abs(wrap(this.dir - this.face)) < 1.2 ? 1 : 0.4) : Math.max(0, 1 - q * 5);
+      g.pre ??= Math.max(0.42, Math.abs(wrap((L.face ?? Math.atan2(dy, dx)) - this.face)) > 0.1 ? Math.abs(wrap((L.face ?? Math.atan2(dy, dx)) - this.face)) / 3.4 + 0.75 : 0); const pre = g.pre, D = 0.42, q = clamp((g.t - pre) / D, 0, 1), up = to[2] > g.from[2]; this.dir = L.face ?? Math.atan2(dy, dx); this.pivot(this.dir, dt); /* the feet step round while turning */ this.crouch = g.t < pre ? Math.sin(clamp((g.t - pre + 0.3) / 0.3, 0, 1) * Math.PI / 2) * (Math.abs(wrap(this.dir - this.face)) < 1.2 ? 1 : 0.4) : Math.max(0, 1 - q * 5);
       const e = q * q * (3 - 2 * q); this.pos = [near(g.from[0], to[0], e), near(g.from[1], to[1], e), near(g.from[2], to[2], q) + Math.sin(q * Math.PI) * (up ? 0.22 : 0.08)]; this.hop = Math.sin(q * Math.PI) * (q > 0 ? 1 : 0); this.pitch = q > 0 && q < 1 ? (up ? -1 : 1) * Math.cos(q * Math.PI * 0.5) * 0.55 : 0; done = g.t > pre + D + 0.1; if (done) { this.hop = 0; this.pitch = 0; this.crouch = 0; }
-    } else { const rx = to[0] - this.pos[0], ry = to[1] - this.pos[1], r = Math.hypot(rx, ry), want = Math.atan2(ry, rx), off = wrap(want - this.face); this.face += clamp(off, -7 * dt, 7 * dt); this.speed = near(this.speed, Math.abs(off) > 1 ? 0.25 : Math.min(this.mood === 'you' ? 2.3 : 1.2, 0.45 + r * 2.4), Math.min(1, dt * 5)); const s = Math.min(r, this.speed * dt); if (r > 1e-3) { this.pos[0] += rx / r * s; this.pos[1] += ry / r * s; } this.pos[2] = to[2]; this.gait = near(this.gait, clamp(this.speed / 1.1, 0.35, 1), Math.min(1, dt * 6)); this.crouch = 0; this.stride = s; done = r < 0.03 || len < 0.03; }
+    } else { const rx = to[0] - this.pos[0], ry = to[1] - this.pos[1], r = Math.hypot(rx, ry), want = Math.atan2(ry, rx), off = wrap(want - this.face); this.steer(want, 5, dt); this.turn = near(this.turn, 0, Math.min(1, dt * 10)); this.speed = near(this.speed, Math.abs(off) > 1 ? 0.25 : Math.min(this.mood === 'you' ? 2.3 : 1.2, 0.45 + r * 2.4), Math.min(1, dt * 5)); const s = Math.min(r, this.speed * dt); if (r > 1e-3) { this.pos[0] += rx / r * s; this.pos[1] += ry / r * s; } this.pos[2] = to[2]; this.gait = near(this.gait, clamp(this.speed / 1.1, 0.35, 1), Math.min(1, dt * 6)); this.crouch = 0; this.stride = s; done = r < 0.03 || len < 0.03; }
     if (done) { this.path.shift(); this.leg = null; this.hidden = false; }
   }
+  // seated, only the chest follows, gently
+  chest(to, max, dt) { this.tv = near(this.tv || 0, clamp((to - this.twist) * 4, -max, max), Math.min(1, dt * 9)); this.twist += this.tv * dt; }
   // eyes and head: a quick turn, then stillness, the way cats do it
   aim(p, dt) {
     const o = [this.pos[0], this.pos[1], this.pos[2] + 0.33]; let t = null, wash = 0; this.lids = 0; this.pupil = 0.3;
     if (this.state === 'go') t = this.mood === 'you' && this.score(this.windows[this.goal], p) > 0 ? null : null;
     else if (this.mood === 'you') { t = [p[0], p[1], 1.6]; this.pupil = this.interest > 0.7 ? 0.65 : 0.35; } else if (this.mood === 'bird') { const b = this.birds; b.a += b.v * dt; t = [o[0] + Math.cos(b.a) * 20, o[1] + Math.sin(b.a) * 20, o[2] + 20 * (b.h + Math.sin(this.time * 2.7) * 0.05)]; this.pupil = 0.85; } else if (this.mood === 'wash') wash = 1; else if (this.mood !== 'doze') t = this.spot;
     let y = 0, q = 0; if (t) { y = wrap(Math.atan2(t[1] - o[1], t[0] - o[0]) - this.face); q = -Math.atan2(t[2] - o[2], Math.hypot(t[0] - o[0], t[1] - o[1])); }
-    if (this.state === 'sit') { const body = clamp(wrap((t && this.mood !== 'room' ? Math.atan2(t[1] - o[1], t[0] - o[0]) : this.home) - this.home), -0.5, 0.5); this.face += clamp(wrap(this.home + body - this.face), -0.7 * dt, 0.7 * dt); }
+    if (this.state === 'sit') { const body = clamp(wrap((t && this.mood !== 'room' ? Math.atan2(t[1] - o[1], t[0] - o[0]) : this.home) - this.home), -0.5, 0.5); this.face = this.home; this.chest(clamp(body * 0.8, -0.36, 0.36), 0.9, dt); this.bend = this.turn = this.om = 0; } else { this.chest(0, 1.4, dt); }
+    if (t) y -= this.twist;
     if (wash) { const c = this.time * 0.9 % TAU; y = 0.55 * Math.sign(Math.sin(this.time * 0.23) || 1); q = 0.75 + Math.sin(this.time * 7.5) * 0.13; this.lids = 0.55 + 0.1 * Math.sin(c); } if (this.mood === 'doze' && this.state === 'sit') { q = 0.28 + Math.sin(this.time * 0.8) * 0.03; this.lids = 1; }
     this.over = clamp(y, -1.9, 1.9) - clamp(y, -1.25, 1.25); y = clamp(y, -1.25, 1.25); q = clamp(q, -0.75, 0.95); const e = Math.hypot(y - this.hy, q - this.hp), fast = wash ? 10 : this.mood === 'bird' ? 9 : e > 0.25 ? 7 : 3; const k = 1 - Math.exp(-dt * fast); if (e > 0.03 || wash) { this.hy += (y - this.hy) * k; this.hp += (q - this.hp) * k; }
   }
