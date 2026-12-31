@@ -21,7 +21,7 @@ export class CatMind {
   go(i) {
     const w = this.windows[i], a = this.pos, base = (z) => (z > 2.5 ? 2.6 : 0.02), fa = base(a[2]), fb = base(w.seat[2]), P = [], inn = (s, n, d) => [s[0] - n[0] * d, s[1] - n[1] * d], from = this.at >= 0 ? this.windows[this.at] : null;
     let q = [a[0], a[1]]; if (from && a[2] - fa > 0.12) { q = inn(a, from.n, 0.62); P.push({ hop: 1, to: [...q, fa] }); } const e = inn(w.seat, w.n, w.seat[2] - fb > 0.12 ? 0.62 : 0.01);
-    if (fa !== fb) { const c = [1.3, -2.2]; P.push({ to: [...c, fa] }, { stairs: 4, to: [...c, fb] }); } else { const m = inn([(q[0] + e[0]) / 2, (q[1] + e[1]) / 2], w.n, 0.5); if (Math.hypot(q[0] - e[0], q[1] - e[1]) > 2) P.push({ to: [...m, fa] }); }
+    if (fa !== fb) { const c = from ? inn(a, from.n, 1.3) : q, o = inn(w.seat, w.n, 1.3); P.push({ to: [...c, fa] }, { stairs: 1.8, to: [...o, fb] }); } else { const m = inn([(q[0] + e[0]) / 2, (q[1] + e[1]) / 2], w.n, 0.5); if (Math.hypot(q[0] - e[0], q[1] - e[1]) > 2) P.push({ to: [...m, fa] }); }
     P.push({ to: [...e, fb] }); if (w.seat[2] - fb > 0.12) P.push({ hop: 1, to: [...w.seat], face: Math.atan2(w.n[1], w.n[0]) }); this.path = P; this.goal = i; this.state = 'go'; this.at = -1; this.leg = null; this.say('to ' + w.name);
   }
   newMood(p) {
@@ -42,12 +42,12 @@ export class CatMind {
     if (this.state === 'go') this.walk(dt); else {
       const b = this.best(p); this.moodT -= dt;
       // you moved somewhere it can see better from another window: a cat-like pause, longer when it is less interested
-      this.sat = (this.sat ?? 9) + dt; if (this.sat > 2.5 && this.better(b, p) && this.mood !== 'doze') { this.wait += dt * (0.25 + this.interest); if (this.wait > 1.1) { this.wait = 0; this.go(b); this.mood = 'you'; this.moodT = 5; } } else this.wait = 0;
+      this.sat = (this.sat ?? 9) + dt; if (this.sat > 2.5 && this.better(b, p) && this.mood !== 'doze') { this.wait += dt * (0.25 + this.interest); if (this.wait > 0.7) { this.wait = 0; this.go(b); this.mood = 'you'; this.moodT = 5; } } else this.wait = 0;
       if (this.state === 'sit') {
         if (this.mood === 'doze' && moving && d < 9) { this.moodT = Math.min(this.moodT, 0.4); this.mood = 'you'; this.moodT = 6; this.say('wakes up'); }
         if (this.mood !== 'you' && this.mood !== 'doze' && moving && d < 7 && this.rnd() < dt * 0.9) { this.mood = 'you'; this.moodT = 4 + this.rnd() * 4; this.say('notices you'); }
         if (this.moodT <= 0) this.newMood(p);
-        if (this.mood === 'wander') { const same = this.windows.map((w, i) => i).filter((i) => i !== this.at); this.go(same[(this.rnd() * same.length) | 0]); this.mood = 'sky'; this.moodT = 0; this.stay = 1; }
+        if (this.mood === 'wander') { const close = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]) < 15, same = this.windows.map((w, i) => i).filter((i) => i !== this.at && !(close && this.windows[i].floor)); this.go(same[(this.rnd() * same.length) | 0]); this.mood = 'sky'; this.moodT = 0; this.stay = 1; }
       }
     }
     this.aim(p, dt); return this;
@@ -59,7 +59,7 @@ export class CatMind {
     else if (L.hop) { // gather, leap, land
       const pre = 0.42, D = 0.42, q = clamp((g.t - pre) / D, 0, 1), up = to[2] > g.from[2]; this.dir = L.face ?? Math.atan2(dy, dx); const tn = clamp(wrap(this.dir - this.face), -7 * dt, 7 * dt); this.face += tn; this.gait = near(this.gait, 0, Math.min(1, dt * 12)); this.crouch = g.t < pre ? Math.sin(clamp(g.t / pre, 0, 1) * Math.PI / 2) * (Math.abs(wrap(this.dir - this.face)) < 1.2 ? 1 : 0.4) : Math.max(0, 1 - q * 5);
       const e = q * q * (3 - 2 * q); this.pos = [near(g.from[0], to[0], e), near(g.from[1], to[1], e), near(g.from[2], to[2], q) + Math.sin(q * Math.PI) * (up ? 0.22 : 0.08)]; this.hop = Math.sin(q * Math.PI) * (q > 0 ? 1 : 0); this.pitch = q > 0 && q < 1 ? (up ? -1 : 1) * Math.cos(q * Math.PI * 0.5) * 0.55 : 0; done = g.t > pre + D + 0.1; if (done) { this.hop = 0; this.pitch = 0; this.crouch = 0; }
-    } else { const rx = to[0] - this.pos[0], ry = to[1] - this.pos[1], r = Math.hypot(rx, ry), want = Math.atan2(ry, rx), off = wrap(want - this.face); this.face += clamp(off, -4.5 * dt, 4.5 * dt); this.speed = near(this.speed, Math.abs(off) > 1 ? 0.25 : Math.min(1.25, 0.3 + r * 1.6), Math.min(1, dt * 5)); const s = Math.min(r, this.speed * dt); if (r > 1e-3) { this.pos[0] += rx / r * s; this.pos[1] += ry / r * s; } this.pos[2] = to[2]; this.gait = near(this.gait, clamp(this.speed / 1.1, 0.35, 1), Math.min(1, dt * 6)); this.crouch = 0; this.stride = s; done = r < 0.03 || len < 0.03; }
+    } else { const rx = to[0] - this.pos[0], ry = to[1] - this.pos[1], r = Math.hypot(rx, ry), want = Math.atan2(ry, rx), off = wrap(want - this.face); this.face += clamp(off, -7 * dt, 7 * dt); this.speed = near(this.speed, Math.abs(off) > 1 ? 0.25 : Math.min(this.mood === 'you' ? 2.3 : 1.2, 0.45 + r * 2.4), Math.min(1, dt * 5)); const s = Math.min(r, this.speed * dt); if (r > 1e-3) { this.pos[0] += rx / r * s; this.pos[1] += ry / r * s; } this.pos[2] = to[2]; this.gait = near(this.gait, clamp(this.speed / 1.1, 0.35, 1), Math.min(1, dt * 6)); this.crouch = 0; this.stride = s; done = r < 0.03 || len < 0.03; }
     if (done) { this.path.shift(); this.leg = null; this.hidden = false; }
   }
   // eyes and head: a quick turn, then stillness, the way cats do it
