@@ -156,7 +156,7 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   const reset = () => { pos = [W.spawn.x, W.spawn.y]; yaw = W.spawn.yaw * Math.PI / 180; pitch = 0.03; vel[0] = vel[1] = 0; }; reset();   // yaw: compass bearing, 0 = north
   const look = (dx, dy, k = 0.0022) => { yaw += dx * k; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * k)); }, cv = renderer.domElement;
   const lock = () => { try { const p = cv.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* dragging still works */ } };
-  const start = () => { on = true; el('intro').hidden = true; el('hint').hidden = false; if (!touch) lock(); else { el('stick').hidden = false; setTimeout(() => { el('hint').style.opacity = 0; }, 6000); } }; el('go').onclick = start;
+  const start = () => { on = true; el('intro').hidden = true; el('found').hidden = false; el('hint').hidden = false; for (const k in keys) keys[k] = 0; el('go').blur(); if (!touch) lock(); else { el('stick').hidden = false; setTimeout(() => { el('hint').style.opacity = 0; }, 6000); } }; el('go').onclick = start;
   const hint = () => { el('hint').textContent = document.pointerLockElement ? 'WASD to walk · Shift to hurry · Esc to free the mouse' : touch ? 'Circle: walk · Anywhere else: look' : 'Click to look around · WASD to walk'; }; hint(); document.addEventListener('pointerlockchange', hint);
   addEventListener('keydown', (e) => { keys[e.code] = 1; if (e.code === 'KeyR') reset(); if (/Arrow|Space/.test(e.code)) e.preventDefault(); });
   addEventListener('keyup', (e) => { keys[e.code] = 0; }); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
@@ -188,6 +188,25 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
     B.detail(far < 7 ? 1 : far < 14 ? 0.6 : 0.3); B.phase += (cat.state === 'go' && !cat.hop ? cat.stride || 0 : 0) / 0.19 * Math.PI; cat.stride = 0; B.update(dt, { twist: cat.twist, turn: cat.turn, bend: cat.bend, walk: cat.state === 'go', gait: cat.gait, hop: cat.hop, crouch: cat.crouch, tuck: Math.max(0, Math.min(1, -(Math.cos(cat.face) * w.n[0] + Math.sin(cat.face) * w.n[1]) * 1.5)) * Math.max(0, Math.min(1, (0.62 - Math.hypot(c[0] - w.glass[0], c[1] - w.glass[1])) / 0.2)), yaw: cat.hy, pitch: cat.hp, over: cat.over, pupil: cat.pupil, calm: cat.mood === 'you', force: { blink: cat.lids } }); if (far < 25) K.shade.draw(renderer, c, w.seat[2], w.n, true); else B.u.uSelf.value = 0; }; }
   const live = (dt) => { for (const K of CATS) K.live(dt); };
 
+  // ---------- finding the cats: a cat counts once you have really looked at it for a moment. Three small invisible
+  // balls in its head and chest are drawn before it, and the graphics card says which of them nothing else hides.
+  const gl = renderer.getContext(), SEE = 9, HOLD = 0.8, dot = new THREE.SphereGeometry(1.1, 8, 6), dotM = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, transparent: true }), tmp = new THREE.Vector3(), way = new THREE.Vector3();
+  const TILE = [...document.querySelectorAll('#intro .tiles svg')], NAMES = ['the black-and-white cat', 'the tortoiseshell'];
+  CATS.forEach((K, i) => { K.found = false; K.look = 0; K.tile = TILE[i ? 3 : 0].cloneNode(true); K.tile.classList.add('miss'); el('row').append(K.tile); document.querySelector('#done .tiles').append(TILE[i ? 3 : 0].cloneNode(true));
+    K.dots = [0, 1, 2].map((j) => { const m = new THREE.Mesh(dot, dotM), q = { m, o: gl.createQuery(), open: false, busy: false, seen: false, age: 9 }; m.renderOrder = 5.5; K.body.group.add(m); m.onBeforeRender = () => { if (!q.busy && !K.found) { gl.beginQuery(gl.ANY_SAMPLES_PASSED, q.o); q.open = true; } }; m.onAfterRender = () => { if (q.open) { gl.endQuery(gl.ANY_SAMPLES_PASSED); q.open = false; q.busy = true; } }; return q; }); });
+  const say = (nl, en) => { const s = el('say'), i = document.createElement('i'); i.lang = 'nl'; i.textContent = nl; s.replaceChildren(i, en); s.classList.add('on'); el('hint').style.opacity = 0; clearTimeout(say.t); say.t = setTimeout(() => { s.classList.remove('on'); if (!touch) el('hint').style.opacity = 1; }, 5000); };
+  const inView = (K) => { // near enough, well inside the picture, and through its own window
+    const B = K.body, u = B.u; if (!B.group.visible || u.uShow.value < 0.7) return false; tmp.setFromMatrixPosition(K.dots[0].m.matrixWorld); const far = tmp.distanceTo(camera.position); if (far > SEE) return false;
+    way.copy(tmp).sub(camera.position); const n = u.uClip.value, k = way.x * n.x + way.z * n.z; if (-k / far < 0.18) return false; const t = ((u.uPane.value.x - camera.position.x) * n.x + (u.uPane.value.z - camera.position.z) * n.z) / k, x = camera.position.x + way.x * t - u.uPane.value.x, y = camera.position.y + way.y * t - u.uPane.value.y, z = camera.position.z + way.z * t - u.uPane.value.z; if (Math.abs(-x * n.z + z * n.x) > u.uPaneS.value.x || Math.abs(y) > u.uPaneS.value.y) return false;
+    tmp.project(camera); return tmp.z < 1 && Math.abs(tmp.x) < 0.72 && Math.abs(tmp.y) < 0.72; };
+  const spot = (dt) => { for (const K of CATS) { if (K.found) continue; const w = K.mind.state === 'go';
+    for (let j = 0; j < 3; j++) { const q = K.dots[j]; q.m.position.set(...(w ? [[21, 0, 30], [22, 2, 28], [11, 0, 22]] : [[9, 0, 34], [10, 2, 32], [6, 0, 21]])[j]); q.age += dt; if (q.busy && gl.getQueryParameter(q.o, gl.QUERY_RESULT_AVAILABLE)) { q.seen = !!gl.getQueryParameter(q.o, gl.QUERY_RESULT); q.busy = false; q.age = 0; } }
+    const free = K.dots.filter((q) => q.seen && q.age < 1.5).length; K.look = on && free > 1 && inView(K) ? K.look + dt : Math.max(0, K.look - dt * 2); if (K.look > HOLD) find(K); } };
+  const find = (K) => { K.found = true; const n = CATS.filter((k) => k.found).length, i = CATS.indexOf(K); K.tile.classList.replace('miss', 'got'); el('row').setAttribute('aria-label', n + ' of ' + CATS.length + ' cats found'); say('Gevonden!', 'You found ' + NAMES[i] + '. ' + (n < CATS.length ? 'One more to go.' : '')); if (n === CATS.length) finish.t = setTimeout(finish, 2600); };
+  const finish = () => { on = false; vel[0] = vel[1] = 0; fingers.clear(); stick(0); document.exitPointerLock?.(); for (const id of ['found', 'hint', 'stick']) el(id).hidden = true; el('done').hidden = false; el('done').focus({ preventScroll: true }); };
+  const again = () => { clearTimeout(finish.t); for (const K of CATS) { K.found = false; K.look = 0; K.tile.classList.replace('got', 'miss'); for (const q of K.dots) q.seen = false; } el('row').setAttribute('aria-label', '0 of 2 cats found'); el('say').classList.remove('on'); reset(); };
+  el('keep').onclick = () => { el('done').hidden = true; start(); }; el('more').onclick = () => { el('done').hidden = true; again(); start(); };
+
   let ratio = Math.min(devicePixelRatio, touch ? 1.5 : 2), slow = 0, frames = 0, t0 = performance.now(), last = t0, warm = 0;
   const size = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = G.fov || (camera.aspect < 1 ? 74 : 62); camera.updateProjectionMatrix(); }; addEventListener('resize', size); size();
   function advance(dt) {
@@ -198,12 +217,12 @@ const TY = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Float3
   let lx = 1e9, ly = 1e9;
   function draw() { camera.position.copy(V(pos[0], pos[1], (G.eye || eye) + Math.sin(step * 4.1) * 0.012)); camera.rotation.set(pitch, -yaw, 0); if (G.fix) { const [p, q] = G.fix; camera.position.copy(V(...p)); camera.lookAt(V(...q)); yaw = Math.atan2(q[0] - p[0], q[1] - p[1]); pos = [p[0], p[1]]; } sky.position.copy(camera.position); if (Math.hypot(pos[0] - lx, pos[1] - ly) > 0.8) { lx = pos[0]; ly = pos[1]; setLods(lx, ly); } fillGrass(pos[0], pos[1], yaw); renderer.render(scene, camera); }
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now; time.value = now / 1000; if (on) advance(dt); live(dt); draw();
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; time.value = now / 1000; if (on) advance(dt); live(dt); draw(); spot(dt);
     if (++frames === 60) { const fps = 60000 / (now - t0); G.fps = fps; t0 = now; frames = 0; if (document.visibilityState === 'visible' && ++warm > 2 && fps < 40 && ratio > 0.8) { if (++slow > 1) { ratio *= 0.84; slow = 0; size(); } } else slow = 0; }
   }
   status('Casting the shadows…'); await tick(); setLods(0, 0, true); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); shU.tSh.value = sun.shadow.map.depthTexture; lx = 1e9; for (const K of CATS) K.mind.settle(pos); live(0.02); draw();
   renderer.setAnimationLoop(frame); el('go').disabled = false; status('Start walking'); window.READY = true;
   // for testing
-  Object.assign(G, { go(x, y, bearing, p = 0) { pos = [x, y]; yaw = bearing * Math.PI / 180; pitch = p; }, start, size, draw, hold: (k, v) => { keys[k] = v; }, sim(sec) { for (let i = 0; i < sec * 60; i++) { advance(1 / 60); live(1 / 60); } return pos; }, camera, info: () => ({ ...renderer.info.render, ratio, fps: G.fps }), map, scene, renderer, sun, glass: GLASS, cats: CATS, mind: CATS[0].mind, body: CATS[0].body, live, lods, root, grass });
+  Object.assign(G, { go(x, y, bearing, p = 0) { pos = [x, y]; yaw = bearing * Math.PI / 180; pitch = p; }, start, size, draw, hold: (k, v) => { keys[k] = v; }, spot, again, inView, sim(sec) { for (let i = 0; i < sec * 60; i++) { advance(1 / 60); live(1 / 60); } return pos; }, camera, info: () => ({ ...renderer.info.render, ratio, fps: G.fps }), map, scene, renderer, sun, glass: GLASS, cats: CATS, mind: CATS[0].mind, body: CATS[0].body, live, lods, root, grass });
   Object.defineProperties(G, { pos: { get: () => pos }, cat: { get: () => CATS.map(({ mind: c, windows: w }) => (c.at < 0 ? 'walking to ' + w[c.goal].name : w[c.at].name + ', ' + c.mood)).join(' | ') } });
 })().catch((e) => { status('The garden could not be loaded'); window.FAIL = String(e.stack || e); console.error(e); });
