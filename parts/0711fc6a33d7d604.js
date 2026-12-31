@@ -2,7 +2,8 @@
 // washes, dozes and wanders. It decides what it wants; where() and look() tell the body what to do.
 const TAU = Math.PI * 2, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), near = (a, b, k) => a + (b - a) * k;
 export class CatMind {
-  constructor(windows, trees, rnd = Math.random) {
+  constructor(windows, trees, rnd = Math.random, nature = {}) {
+    this.nature = { you: 1, outside: 1, wash: 1, slow: 1, ...nature };   // every cat has its own character
     this.windows = windows; this.trees = trees; this.rnd = rnd; this.at = -1; this.goal = -1; this.state = 'sit'; this.interest = 0.9; this.energy = 0.9; this.mood = 'you'; this.moodT = 3; this.wait = 0; this.still = 0; this.time = 0; this.birds = null;
     this.pos = [0, 0, 0]; this.face = 0; this.hy = 0; this.hp = 0; this.path = null; this.hop = 0; this.gait = 0; this.speed = 0; this.crouch = 0; this.dir = 0; this.pitch = 0; this.log = [];
   }
@@ -26,7 +27,7 @@ export class CatMind {
   }
   newMood(p) {
     const w = this.windows[this.at], seen = this.score(w, p) > 0, day = this.energy, I = this.interest, was = this.mood, d = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]);
-    this.mood = this.pick({ you: seen ? 0.5 + I * 3.2 + (d < 6 ? 0.8 : 0) : 0, sky: 0.75, bird: was === 'bird' ? 0.1 : 0.5, trees: 0.95, room: 0.25, wash: was === 'wash' ? 0 : 0.35 + (1 - I) * 0.5, doze: day < 0.45 && I < 0.5 ? 1.6 : 0.04, wander: seen && d < 20 ? 0 : I < 0.45 ? 0.55 : 0.08 });
+    const C = this.nature; this.mood = this.pick({ you: seen ? (0.5 + I * 3.2 + (d < 6 ? 0.8 : 0)) * C.you : 0, sky: 0.75 * C.outside, bird: was === 'bird' ? 0.1 : 0.5 * C.outside, trees: 0.95 * C.outside, room: 0.25, wash: was === 'wash' ? 0 : (0.35 + (1 - I) * 0.5) * C.wash, doze: day < 0.45 && I < 0.5 ? 1.6 : 0.04, wander: seen && d < 20 ? 0 : I < 0.45 ? 0.55 : 0.08 });
     this.moodT = { you: 4 + this.rnd() * 7, sky: 3 + this.rnd() * 5, bird: 3.5 + this.rnd() * 3, trees: 3 + this.rnd() * 6, room: 1.5 + this.rnd() * 2, wash: 5 + this.rnd() * 6, doze: 12 + this.rnd() * 20, wander: 0.1 }[this.mood];
     const a = Math.atan2(w.n[1], w.n[0]), o = [w.glass[0], w.glass[1]];
     if (this.mood === 'sky') this.spot = [o[0] + Math.cos(a + (this.rnd() - 0.5) * 1.5) * 30, o[1] + Math.sin(a + (this.rnd() - 0.5) * 1.5) * 30, 14 + this.rnd() * 14];
@@ -42,7 +43,7 @@ export class CatMind {
     if (this.state === 'go') this.walk(dt); else {
       const b = this.best(p); this.moodT -= dt;
       // you moved somewhere it can see better from another window: a cat-like pause, longer when it is less interested
-      this.sat = (this.sat ?? 9) + dt; if (this.sat > 2.5 && this.better(b, p) && this.mood !== 'doze') { this.wait += dt * (0.25 + this.interest); if (this.wait > 0.7) { this.wait = 0; this.go(b); this.mood = 'you'; this.moodT = 5; } } else this.wait = 0;
+      this.sat = (this.sat ?? 9) + dt; if (this.sat > 2.5 && this.better(b, p) && this.mood !== 'doze') { this.wait += dt * (0.25 + this.interest); if (this.wait > 0.7 * this.nature.slow) { this.wait = 0; this.go(b); this.mood = 'you'; this.moodT = 5; } } else this.wait = 0;
       if (this.state === 'sit') {
         if (this.mood === 'doze' && moving && d < 9) { this.moodT = Math.min(this.moodT, 0.4); this.mood = 'you'; this.moodT = 6; this.say('wakes up'); }
         if (this.mood !== 'you' && this.mood !== 'doze' && moving && d < 7 && this.rnd() < dt * 0.9) { this.mood = 'you'; this.moodT = 4 + this.rnd() * 4; this.say('notices you'); }
