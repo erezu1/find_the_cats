@@ -4,7 +4,7 @@ const TAU = Math.PI * 2, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), cla
 export class CatMind {
   constructor(windows, trees, rnd = Math.random, nature = {}) {
     this.nature = { you: 1, outside: 1, wash: 1, slow: 1, ...nature };   // every cat has its own character
-    this.windows = windows; this.trees = trees; this.rnd = rnd; this.at = -1; this.goal = -1; this.state = 'sit'; this.interest = 0.9; this.energy = 0.9; this.mood = 'you'; this.moodT = 3; this.wait = 0; this.still = 0; this.time = 0; this.birds = null;
+    this.windows = windows; this.trees = trees; this.rnd = rnd; this.at = -1; this.goal = -1; this.state = 'sit'; this.interest = 0.9; this.energy = 0.9; this.mood = 'you'; this.moodT = 3; this.wait = 0; this.still = 0; this.time = 0; this.birds = null; this.flock = null; this.prey = null; this.stalk = 0; this.jaw = 0; this.chat = 0; this.calmT = 0; this.ago = 0;
     this.pos = [0, 0, 0]; this.face = 0; this.hy = 0; this.hp = 0; this.path = null; this.hop = 0; this.gait = 0; this.speed = 0; this.crouch = 0; this.twist = 0; this.turn = 0; this.bend = 0; this.om = 0; this.dir = 0; this.pitch = 0; this.log = [];
   }
   say(x) { this.log.push([+this.time.toFixed(1), x]); if (this.log.length > 400) this.log.shift(); }
@@ -25,13 +25,22 @@ export class CatMind {
     if (fa !== fb) { const c = from ? inn(a, from.n, 1.3) : q, o = inn(w.seat, w.n, 1.3); P.push({ to: [...c, fa] }, { stairs: 1.8, to: [...o, fb] }); } else { const m = inn([(q[0] + e[0]) / 2, (q[1] + e[1]) / 2], w.n, 0.5); if (Math.hypot(q[0] - e[0], q[1] - e[1]) > 2) P.push({ to: [...m, fa] }); }
     P.push({ to: [...e, fb] }); if (w.seat[2] - fb > 0.12) P.push({ hop: 1, to: [...w.seat], face: Math.atan2(w.n[1], w.n[0]) }); this.path = P; this.goal = i; if (this.state === 'sit') this.up = 0.5; this.state = 'go'; this.at = -1; this.leg = null; this.say('to ' + w.name);
   }
+  // ---------- real birds (birds.js): how much one of them draws the cat, seen from its window; 0 = not to be seen
+  pull(b, w = this.windows[this.at]) {
+    if (!w) return 0; const x = b.p[0] - w.glass[0], y = b.p[1] - w.glass[1], z = b.p[2] - w.glass[2], d = Math.hypot(x, y, z), f = x * w.n[0] + y * w.n[1], s = Math.abs(x * -w.n[1] + y * w.n[0]); if (d > 12 || f < -0.03 || s > 0.55 + f * 2.2) return 0;
+    return (1.15 - d / 12) * (b.mode === 'fly' || b.act === 'run' ? 1.3 : 1) * (b.p[2] < w.glass[2] ? 1.25 : 1) * (b.landed < 3 ? 1.4 : 1) * (d < 3 ? 1.4 : 1);
+  }
+  spotBird() { let s = 0, best = null; for (const b of this.flock || []) { const q = this.pull(b) * (0.7 + 0.6 * this.rnd()); if (q > s) { s = q; best = b; } } return best && { b: best, s }; }
+  // eyes on this one
+  watch(b, t, why) { if (this.mood !== 'bird' || this.prey !== b) this.say('watches ' + b.kind + (why || '')); this.mood = 'bird'; this.prey = b; this.moodT = t; this.gone = 0; this.birds = null; this.calmT = 0; }
   newMood(p) {
-    const w = this.windows[this.at], seen = this.score(w, p) > 0, day = this.energy, I = this.interest, was = this.mood, d = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]);
-    const C = this.nature; this.mood = this.pick({ you: seen ? (0.5 + I * 3.2 + (d < 6 ? 0.8 : 0)) * C.you : 0, sky: 0.75 * C.outside, bird: was === 'bird' ? 0.1 : 0.5 * C.outside, trees: 0.95 * C.outside, room: 0.25, wash: was === 'wash' ? 0 : (0.35 + (1 - I) * 0.5) * C.wash, doze: day < 0.45 && I < 0.5 ? 1.6 : 0.04, wander: seen && d < 20 ? 0 : I < 0.45 ? 0.55 : 0.08 });
+    const w = this.windows[this.at], seen = this.score(w, p) > 0, day = this.energy, I = this.interest, was = this.mood, d = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]), real = this.flock ? this.spotBird() : null; this.prey = null;
+    const C = this.nature; this.mood = this.pick({ you: seen ? (0.5 + I * 3.2 + (d < 6 ? 0.8 : 0)) * C.you * (real && d < 14 ? 1 + Math.min(this.ago, 60) / 9 : 1) : 0, sky: 0.75 * C.outside, bird: real ? (was === 'bird' ? 0.45 : 1.3) * (0.8 + 1.2 * real.s) * C.outside * (seen && d < 6 ? 0.8 : 1) : was === 'bird' ? 0.1 : 0.5 * C.outside, trees: 0.95 * C.outside, room: 0.25, wash: was === 'wash' ? 0 : (0.35 + (1 - I) * 0.5) * C.wash, doze: day < 0.45 && I < 0.5 ? 1.6 : 0.04, wander: seen && d < 20 ? 0 : I < 0.45 ? 0.55 : 0.08 });
     this.moodT = { you: 4 + this.rnd() * 7, sky: 3 + this.rnd() * 5, bird: 3.5 + this.rnd() * 3, trees: 3 + this.rnd() * 6, room: 1.5 + this.rnd() * 2, wash: 5 + this.rnd() * 6, doze: 12 + this.rnd() * 20, wander: 0.1 }[this.mood];
     const a = Math.atan2(w.n[1], w.n[0]), o = [w.glass[0], w.glass[1]];
     if (this.mood === 'sky') this.spot = [o[0] + Math.cos(a + (this.rnd() - 0.5) * 1.5) * 30, o[1] + Math.sin(a + (this.rnd() - 0.5) * 1.5) * 30, 14 + this.rnd() * 14];
     if (this.mood === 'trees') { const c = this.trees.filter((t) => { const x = t[0] - o[0], y = t[1] - o[1], r = Math.hypot(x, y); return r < 40 && r > 3 && (x * w.n[0] + y * w.n[1]) / r > 0.35; }); if (c.length) { const t = c[(this.rnd() * c.length) | 0]; this.spot = [t[0], t[1], 2.5 + this.rnd() * 3.5]; } else this.mood = 'sky', this.spot = [o[0] + w.n[0] * 30, o[1] + w.n[1] * 30, 18]; }
+    if (this.mood === 'bird' && real) { const was_ = was; this.watch(real.b, 5 + this.rnd() * 9); if (was_ === 'bird') this.moodT *= 0.6; if (this.ago > 25 && seen) this.moodT = Math.min(this.moodT, 5); return; }
     if (this.mood === 'bird') { const s = this.rnd() < 0.5 ? 1 : -1; this.birds = { a: a - s * 0.9, v: s * 1.8 / this.moodT, h: 0.28 + this.rnd() * 0.25 }; }
     if (this.mood === 'room') this.spot = [this.pos[0] - w.n[0] * 0.3 + (this.rnd() - 0.5) * 3, this.pos[1] - w.n[1] * 0.3 + (this.rnd() - 0.5) * 3, this.pos[2] - 0.3];
     if (this.mood !== was) this.say(this.mood);
@@ -47,11 +56,19 @@ export class CatMind {
       if (this.state === 'sit') {
         if (this.mood === 'doze' && moving && d < 9) { this.moodT = Math.min(this.moodT, 0.4); this.mood = 'you'; this.moodT = 6; this.say('wakes up'); }
         if (this.mood !== 'you' && this.mood !== 'doze' && moving && d < 7 && this.rnd() < dt * 0.9) { this.mood = 'you'; this.moodT = 4 + this.rnd() * 4; this.say('notices you'); }
+        if (this.flock) this.birdlife(p, dt);
         if (this.moodT <= 0) this.newMood(p);
         if (this.mood === 'wander') { const same = this.windows.map((w, i) => i).filter((i) => i !== this.at); this.go(same[(this.rnd() * same.length) | 0]); this.mood = 'sky'; this.moodT = 0; this.stay = 1; }
       }
     }
     this.aim(p, dt); return this;
+  }
+  // something lands close by: the head snaps round, even away from you or out of a doze. It keeps some time for you in between.
+  birdlife(p, dt) {
+    this.calmT += dt; const w = this.windows[this.at]; this.ago = this.mood === 'you' ? 0 : this.ago + dt; const due = this.ago > 18 && this.score(w, p) > 0 && Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]) < 14;  // due = you are there and it has not looked at you for a while
+    if (this.mood !== 'wander' && !due) for (const b of this.flock) { const id = b.id * 1e6 + (b.n || 0); if (b.mode !== 'sit' || b.landed > 0.4 || (this.heard ||= {})[b.id] === id) continue; this.heard[b.id] = id; if (b.g !== undefined && Math.hypot(b.p[0] - w.glass[0], b.p[1] - w.glass[1], b.p[2] - w.glass[2]) > 4.5 || !this.pull(b, w)) continue;
+      const busy = this.mood === 'bird' && this.prey ? 0.3 : this.mood === 'you' ? (this.calmT > 9 ? 0.4 : 0) : this.mood === 'doze' ? 0.45 : 0.85; if (this.rnd() < busy) { this.watch(b, 4 + this.rnd() * 7, ' landing'); break; } }
+    if (this.mood === 'bird' && this.prey) { const s = this.pull(this.prey, w); this.gone = s > 0 ? 0 : (this.gone || 0) + dt; if (this.gone > 1.1) { const o = this.spotBird(); if (o && !due && this.rnd() < 0.5) this.watch(o.b, 3 + this.rnd() * 5); else { this.moodT = 0; this.prey = null; this.say('lost the bird'); } } }
   }
   // turn towards a bearing: gathers speed, slows down again, and the spine bends into the turn
   steer(to, max, dt) { const off = wrap(to - this.face), want = clamp(off * 7, -max, max); this.om += clamp(want - this.om, -22 * dt, 22 * dt); let s = this.om * dt; if (Math.abs(off) < 0.004 || Math.abs(s) > Math.abs(off)) { s = off; this.om = 0; } this.face += s; this.bend = near(this.bend, clamp(this.om * 0.17, -0.55, 0.55), Math.min(1, dt * 9)); return s; }
@@ -74,11 +91,13 @@ export class CatMind {
   aim(p, dt) {
     const o = [this.pos[0], this.pos[1], this.pos[2] + 0.33]; let t = null, wash = 0; this.lids = 0; this.pupil = 0.3;
     if (this.state === 'go') t = this.mood === 'you' && this.score(this.windows[this.goal], p) > 0 ? null : null;
-    else if (this.mood === 'you') { t = [p[0], p[1], 1.6]; this.pupil = this.interest > 0.7 ? 0.65 : 0.35; } else if (this.mood === 'bird') { const b = this.birds; b.a += b.v * dt; t = [o[0] + Math.cos(b.a) * 20, o[1] + Math.sin(b.a) * 20, o[2] + 20 * (b.h + Math.sin(this.time * 2.7) * 0.05)]; this.pupil = 0.85; } else if (this.mood === 'wash') wash = 1; else if (this.mood !== 'doze') t = this.spot;
+    else if (this.mood === 'you') { t = [p[0], p[1], 1.6]; this.pupil = this.interest > 0.7 ? 0.65 : 0.35; } else if (this.mood === 'bird' && this.prey) { if (!this.gone) this.mark = [...this.prey.p]; t = this.mark || this.prey.p; this.pupil = 1; } else if (this.mood === 'bird' && this.birds) { const b = this.birds; b.a += b.v * dt; t = [o[0] + Math.cos(b.a) * 20, o[1] + Math.sin(b.a) * 20, o[2] + 20 * (b.h + Math.sin(this.time * 2.7) * 0.05)]; this.pupil = 0.85; } else if (this.mood === 'wash') wash = 1; else if (this.mood !== 'doze') t = this.spot;
+    { // hunting: down low, tail tip going, and now and then the teeth chatter at a bird out of reach
+      const on = this.state === 'sit' && this.mood === 'bird' && this.prey && !this.gone, near_ = on && Math.hypot(t[0] - o[0], t[1] - o[1], t[2] - o[2]) < 5; this.stalk += ((on ? (near_ ? 1 : 0.6) : 0) - this.stalk) * Math.min(1, dt * (on ? 3.5 : 1.4)); if (on && near_ && this.chat <= 0 && this.rnd() < dt * 0.16) this.chat = 0.8 + this.rnd() * 1.3; this.chat = on ? Math.max(0, this.chat - dt) : 0; this.jaw = this.chat > 0 ? 0.35 + 0.65 * Math.max(0, Math.sin(this.time * 46)) * (Math.sin(this.time * 5.1) > -0.4 ? 1 : 0.2) : 0; }
     let y = 0, q = 0; if (t) { y = wrap(Math.atan2(t[1] - o[1], t[0] - o[0]) - this.face); q = -Math.atan2(t[2] - o[2], Math.hypot(t[0] - o[0], t[1] - o[1])); }
     if (this.state === 'sit') { const body = clamp(wrap((t && this.mood !== 'room' ? Math.atan2(t[1] - o[1], t[0] - o[0]) : this.home) - this.home), -0.5, 0.5); this.face = this.home; this.chest(clamp(body * 0.8, -0.36, 0.36), 0.9, dt); this.bend = this.turn = this.om = 0; } else { this.chest(0, 1.4, dt); }
     if (t) y -= this.twist;
     if (wash) { const c = this.time * 0.9 % TAU; y = 0.55 * Math.sign(Math.sin(this.time * 0.23) || 1); q = 0.75 + Math.sin(this.time * 7.5) * 0.13; this.lids = 0.55 + 0.1 * Math.sin(c); } if (this.mood === 'doze' && this.state === 'sit') { q = 0.28 + Math.sin(this.time * 0.8) * 0.03; this.lids = 1; }
-    this.over = clamp(y, -1.9, 1.9) - clamp(y, -1.25, 1.25); y = clamp(y, -1.25, 1.25); q = clamp(q, -0.75, 0.95); const e = Math.hypot(y - this.hy, q - this.hp), fast = wash ? 10 : this.mood === 'bird' ? 9 : e > 0.25 ? 7 : 3; const k = 1 - Math.exp(-dt * fast); if (e > 0.03 || wash) { this.hy += (y - this.hy) * k; this.hp += (q - this.hp) * k; }
+    this.over = clamp(y, -1.9, 1.9) - clamp(y, -1.25, 1.25); y = clamp(y, -1.25, 1.25); q = clamp(q, -0.75, 0.95); const e = Math.hypot(y - this.hy, q - this.hp), fast = wash ? 10 : this.mood === 'bird' ? (this.prey ? 13 : 9) : e > 0.25 ? 7 : 3; const k = 1 - Math.exp(-dt * fast); if (e > (this.prey && this.mood === 'bird' ? 0.012 : 0.03) || wash) { this.hy += (y - this.hy) * k; this.hp += (q - this.hp) * k; }
   }
 }
