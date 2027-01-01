@@ -7,7 +7,7 @@ export class CatPaths {
   constructor(world, size = 0.25, r = 0.22) {
     this.map = new WalkMap(world, r); if (world.catBars) { this.map.segs.push([...world.catBars.fence, 0.01]); this.map.polys = [...this.map.polys, world.catBars.tall]; } /* the wire fence, and the tall grass behind it */ this.s = size; const X = world.boundary.map((p) => p[0]), Y = world.boundary.map((p) => p[1]); this.x0 = Math.min(...X); this.y0 = Math.min(...Y); this.w = Math.ceil((Math.max(...X) - this.x0) / size) + 1; this.h = Math.ceil((Math.max(...Y) - this.y0) / size) + 1;
     const n = this.w * this.h; this.ok = new Uint8Array(n); for (let i = 0; i < n; i++) this.ok[i] = this.map.allowed(this.at(i), 0) ? 1 : 0;
-    if (world.door) { const D = new Door(world.door), a = this.snap(D.xy([3.05, 0.85]), 1), R = new Uint8Array(n), Q = [a]; R[a] = 1; while (Q.length) { const i = Q.pop(); for (const j of [i - 1, i + 1, i - this.w, i + this.w]) if (j >= 0 && j < n && this.ok[j] && !R[j]) { R[j] = 1; Q.push(j); } } this.ok = R; } // only what can be reached from the door
+    if (world.door) { const D = new Door(world.door), a = this.snap(D.xy(D.exit.at(-1)), 1), R = new Uint8Array(n), Q = [a]; R[a] = 1; while (Q.length) { const i = Q.pop(); for (const j of [i - 1, i + 1, i - this.w, i + this.w]) if (j >= 0 && j < n && this.ok[j] && !R[j]) { R[j] = 1; Q.push(j); } } this.ok = R; } // only what can be reached from the door
     this.g = new Float32Array(n); this.from = new Int32Array(n); this.seen = new Uint32Array(n); this.run = 0;
   }
   at(i) { return [this.x0 + (i % this.w) * this.s, this.y0 + Math.floor(i / this.w) * this.s]; }
@@ -27,18 +27,18 @@ export class CatPaths {
 
 // one way of describing the door: t along the wall, n out of it
 export class Door {
-  constructor(d) { Object.assign(this, d); const c = d.w * Math.cos(d.open), s = d.w * Math.sin(d.open); this.tip = [d.hinge - c, d.n + s]; }
+  constructor(d) { Object.assign(this, d); const c = d.w * Math.cos(d.open), s = d.w * Math.sin(d.open); this.tip = [d.hinge + d.dir * c, d.n + s]; }
   xy([t, n]) { return [this.o[0] + this.u[0] * t - this.u[1] * n, this.o[1] + this.u[1] * t + this.u[0] * n]; }
   tn(p) { const x = p[0] - this.o[0], y = p[1] - this.o[1]; return [x * this.u[0] + y * this.u[1], y * this.u[0] - x * this.u[1]]; }
   // floor inside, over the threshold, down to the paving
-  z(p, ground) { const [t, n] = this.tn(p); if (n > 0.5 || n < -3 || t < this.hinge - 1.2 || t > this.hinge + 0.6) return ground; const K = [[-0.5, 0.06], [-0.26, 0.125], [-0.08, 0.125], [0.02, 0.06], [0.2, ground]]; if (n <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (n <= K[i][0]) { const q = (n - K[i - 1][0]) / (K[i][0] - K[i - 1][0]); return near(K[i - 1][1], K[i][1], q * q * (3 - 2 * q)); } return ground; }
+  z(p, ground) { const q = this.tn(p), n = q[1] - this.n, t = (q[0] - this.hinge) * this.dir; if (n > 0.65 || n < -3 || t > 1.2 || t < -0.6) return ground; const K = [[-0.37, 0.06], [-0.13, 0.125], [0.05, 0.125], [0.15, 0.06], [0.33, ground]]; if (n <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (n <= K[i][0]) { const q = (n - K[i - 1][0]) / (K[i][0] - K[i - 1][0]); return near(K[i - 1][1], K[i][1], q * q * (3 - 2 * q)); } return ground; }
 }
 
 export class Roam {
   constructor(mind, paths, world, toms = [], rnd = Math.random) {
     this.m = mind; this.paths = paths; this.door = new Door(world.door); this.w = mind.windows.findIndex((w) => w.name === world.door.window); this.toms = toms; this.rnd = rnd; this.paving = world.paving; this.rooms = Object.values(world.buildings);
     this.out = false; this.next = 14 + rnd() * 16; this.time = 0; this.route = []; this.plan = null; this.lonely = 20; this.count = { trips: 0, stuck: 0, you: 0, tom: 0, bird: 0, walk: 0 };
-    const D = this.door; this.exit = [[3.93, -0.34], [3.70, 0.14], [3.38, 0.50], [3.05, 0.85]].map((q) => D.xy(q)); this.homeW = world.catWindows.filter((w) => w.cat && w.house === 'west');
+    const D = this.door; this.exit = D.exit.map((q) => D.xy(q)); this.homeW = world.catWindows.filter((w) => w.cat && w.house === 'west');
   }
   ground(p) { return WalkMap.inside(p, this.paving) ? 0 : -0.05; }
   z(p) { return this.door.z(p, this.ground(p)); }

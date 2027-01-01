@@ -5,7 +5,7 @@ export class WalkMap {
     this.segs = []; const loop = (P) => P.forEach((p, i) => this.segs.push([p, P[(i + 1) % P.length], 0]));
     loop(this.boundary); this.polys.forEach(loop);
     for (const h of world.hedges) for (let i = 1; i < h.pts.length; i++) this.segs.push([h.pts[i - 1], h.pts[i], h.w / 2]);
-    if (world.door) { const d = world.door, at = (t, n) => [d.o[0] + d.u[0] * t - d.u[1] * n, d.o[1] + d.u[1] * t + d.u[0] * n]; this.segs.push([at(d.hinge, d.n), at(d.hinge - d.w * Math.cos(d.open), d.n + d.w * Math.sin(d.open)), 0.03]); } // the door that stands ajar
+    if (world.door) { const d = world.door, at = (t, n) => [d.o[0] + d.u[0] * t - d.u[1] * n, d.o[1] + d.u[1] * t + d.u[0] * n]; this.segs.push([at(d.hinge, d.n), at(d.hinge + d.dir * d.w * Math.cos(d.open), d.n + d.w * Math.sin(d.open)), 0.03]); } // the door that stands ajar
     for (const o of world.objects) this.circles.push([o.x, o.y, o.r]);
     for (const t of world.trees) this.circles.push([t.x, t.y, t.clear < 1 ? t.r * 0.45 : t.t + 0.05]);
   }
