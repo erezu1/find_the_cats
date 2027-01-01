@@ -17,7 +17,7 @@ const LUT = { value: null };
 document.getElementById('still').after(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.08, 900); camera.rotation.order = 'YXZ';
 const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; scene.add(root); root.updateMatrixWorld(true);  // everything inside is in plan metres: x east, y north, z up
-const BRISK = false; // the new way of walking
+const BRISK = true; // the new way of walking
 const V = (x, y, z = 0) => new THREE.Vector3(x, z, -y), G = window.GAME = {};
 const status = (t) => { el('go').textContent = t; }, tick = () => new Promise((r) => setTimeout(r, 0));
 
