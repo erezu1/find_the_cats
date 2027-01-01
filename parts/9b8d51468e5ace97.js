@@ -16,7 +16,7 @@ export class Flock {
   pick(c) { let s = 0; for (const [, w] of c) s += w; let r = this.rnd() * s; for (const [i, w] of c) { r -= w; if (r <= 0) return i; } return c[0][0]; }
   P(b, i = b.at) { return this.d.groups[b.g].perches[i]; }
   foot(b, i = b.at, s = b.spot) { const q = this.P(b, i).p; return [q[0] + s[0], q[1] + s[1], q[2]]; }
-  dist(p) { return this.you ? Math.hypot(p[0] - this.you[0], p[1] - this.you[1]) : 99; }
+  dist(p) { let d = this.you ? Math.hypot(p[0] - this.you[0], p[1] - this.you[1]) : 99; for (const c of this.cats || []) if (c.outdoors) d = Math.min(d, Math.hypot(p[0] - c.pos[0], p[1] - c.pos[1]) * 1.25); return d; } // how far the nearest danger is: you, or a cat outdoors
   // how close you may come
   shy(b) { const near = b.kind === 'robin' ? 2 : 3; return near * (this.rush > 0 ? 1.7 : 1) * (this.still > 10 && b.scared <= 0 ? 0.8 : 1); }
   taken(b, i) { const q = this.P(b, i).p; return this.birds.some((o) => { if (o === b || o.g !== b.g) return false; const r = o.at === i || o.to === i ? 1 : 0; const z = o.mode === 'fly' ? this.foot(o, o.to, o.goalSpot) : o.foot; return r || Math.hypot(z[0] - q[0], z[1] - q[1], z[2] - q[2]) < 0.13; }); }

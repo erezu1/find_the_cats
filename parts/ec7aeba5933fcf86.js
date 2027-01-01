@@ -46,22 +46,30 @@ export class CatMind {
     if (this.mood !== was) this.say(this.mood);
   }
   update(p, dt) {
-    if (this.at < 0 && this.state === 'sit') this.settle(p); this.time += dt; const v = this.last ? Math.hypot(p[0] - this.last[0], p[1] - this.last[1]) / Math.max(dt, 1e-4) : 0; this.last = [p[0], p[1]];
+    if (this.at < 0 && this.state === 'sit' && !this.outdoors) this.settle(p); if (this.roam && this.roam.step(p, dt)) return this; this.time += dt; const v = this.last ? Math.hypot(p[0] - this.last[0], p[1] - this.last[1]) / Math.max(dt, 1e-4) : 0; this.last = [p[0], p[1]];
     const d = Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]), moving = v > 0.4; this.still = moving ? 0 : this.still + dt;
     this.interest = clamp(this.interest + (moving ? 0.10 * (d < 18 ? 1 : 0.35) : -0.022) * dt, 0.08, 1); this.energy = clamp(this.energy + (this.mood === 'doze' && this.state === 'sit' ? 0.03 : this.state === 'go' ? -0.012 : -0.004) * dt, 0, 1);
     if (this.state === 'go') this.walk(dt); else {
-      const b = this.best(p); this.moodT -= dt;
+      const eye = this.heed(p, dt), b = this.best(eye); this.moodT -= dt;
       // you moved somewhere it can see better from another window: a cat-like pause, longer when it is less interested
-      this.sat = (this.sat ?? 9) + dt; if (this.sat > 2.5 && this.better(b, p) && this.mood !== 'doze') { this.wait += dt * (0.25 + this.interest); if (this.wait > 0.7 * this.nature.slow) { this.wait = 0; this.go(b); this.mood = 'you'; this.moodT = 5; } } else this.wait = 0;
+      this.sat = (this.sat ?? 9) + dt; if (this.sat > 2.5 && this.better(b, eye) && this.mood !== 'doze' && !(this.roam && this.roam.next <= 0)) { this.wait += dt * (0.25 + this.interest); if (this.wait > 0.7 * this.nature.slow) { this.wait = 0; this.go(b); if (!this.stare) { this.mood = 'you'; this.moodT = 5; } } } else this.wait = 0;
       if (this.state === 'sit') {
         if (this.mood === 'doze' && moving && d < 9) { this.moodT = Math.min(this.moodT, 0.4); this.mood = 'you'; this.moodT = 6; this.say('wakes up'); }
-        if (this.mood !== 'you' && this.mood !== 'doze' && moving && d < 7 && this.rnd() < dt * 0.9) { this.mood = 'you'; this.moodT = 4 + this.rnd() * 4; this.say('notices you'); }
-        if (this.flock) this.birdlife(p, dt);
+        if (this.mood !== 'you' && this.mood !== 'doze' && !this.stare && moving && d < 7 && this.rnd() < dt * 0.9) { this.mood = 'you'; this.moodT = 4 + this.rnd() * 4; this.say('notices you'); }
+        if (this.flock && !this.stare) this.birdlife(p, dt);
         if (this.moodT <= 0) this.newMood(p);
         if (this.mood === 'wander') { const same = this.windows.map((w, i) => i).filter((i) => i !== this.at); this.go(same[(this.rnd() * same.length) | 0]); this.mood = 'sky'; this.moodT = 0; this.stay = 1; }
       }
     }
     this.aim(p, dt); return this;
+  }
+  // another cat in the garden! How well it can be seen from a window: 0 = not at all
+  sees(w, q) { const x = q[0] - w.glass[0], y = q[1] - w.glass[1], d = Math.hypot(x, y) || 1, f = (x * w.n[0] + y * w.n[1]) / d; return f < 0.15 || d > 13 ? 0 : f * (1.3 - d / 13); }
+  // Nearly always it stares at her, and goes to the window that shows her best; but it stays where it is while you are close by and looking in. Gives back whom it follows.
+  heed(p, dt) {
+    const f = this.friend; this.cool = (this.cool || 0) - dt; if (!f || !f.outdoors || !this.windows[this.at]) { this.stare = 0; return p; } const here = this.sees(this.windows[this.at], f.pos), any = Math.max(...this.windows.map((w) => this.sees(w, f.pos))), held = this.score(this.windows[this.at], p) > 0 && Math.hypot(p[0] - this.pos[0], p[1] - this.pos[1]) < 9 && here <= 0;
+    if (this.stare > 0) { this.stare = Math.max(0, this.stare - dt); if (any <= 0 || held) this.stare = 0; if (!this.stare) { this.cool = 3 + this.rnd() * 5; this.moodT = 0; this.mate = null; this.ago = 30; } } else if (this.cool <= 0 && any > 0 && !held) { if (this.rnd() < 0.85) { this.stare = 9 + this.rnd() * 16; this.say('stares at the other cat'); } else this.cool = 3; }
+    if (!this.stare) return p; if (here > 0) { this.mood = 'cat'; this.mate = f; this.moodT = 1; this.prey = null; } return f.pos;
   }
   // something lands close by: the head snaps round, even away from you or out of a doze. It keeps some time for you in between.
   birdlife(p, dt) {
@@ -94,10 +102,10 @@ export class CatMind {
   // eyes and head: a quick turn, then stillness, the way cats do it
   aim(p, dt) {
     const o = [this.pos[0], this.pos[1], this.pos[2] + 0.33]; let t = null, wash = 0; this.lids = 0; this.pupil = 0.3;
-    if (this.state === 'go') t = this.mood === 'you' && this.score(this.windows[this.goal], p) > 0 ? null : null;
+    if (this.state === 'go') t = this.glance || null; else if (this.mood === 'cat' && this.mate) { const q = this.mate.pos; t = [q[0], q[1], q[2] + 0.24]; this.pupil = 0.7; }
     else if (this.mood === 'you') { t = [p[0], p[1], 1.6]; this.pupil = this.interest > 0.7 ? 0.65 : 0.35; } else if (this.mood === 'bird' && this.prey) { if (!this.gone) this.mark = [...this.prey.p]; t = this.mark || this.prey.p; this.pupil = 1; } else if (this.mood === 'bird' && this.birds) { const b = this.birds; b.a += b.v * dt; t = [o[0] + Math.cos(b.a) * 20, o[1] + Math.sin(b.a) * 20, o[2] + 20 * (b.h + Math.sin(this.time * 2.7) * 0.05)]; this.pupil = 0.85; } else if (this.mood === 'wash') wash = 1; else if (this.mood !== 'doze') t = this.spot;
     { // hunting: down low, tail tip going, and now and then the teeth chatter at a bird out of reach
-      const on = this.state === 'sit' && this.mood === 'bird' && this.prey && !this.gone, near_ = on && Math.hypot(t[0] - o[0], t[1] - o[1], t[2] - o[2]) < 5; this.stalk += ((on ? (near_ ? 1 : 0.6) : 0) - this.stalk) * Math.min(1, dt * (on ? 3.5 : 1.4)); if (on && near_ && this.chat <= 0 && this.rnd() < dt * 0.16) this.chat = 0.8 + this.rnd() * 1.3; this.chat = on ? Math.max(0, this.chat - dt) : 0; this.jaw = this.chat > 0 ? 0.35 + 0.65 * Math.max(0, Math.sin(this.time * 46)) * (Math.sin(this.time * 5.1) > -0.4 ? 1 : 0.2) : 0; }
+      if (this.mood === 'cat' && this.state === 'sit') this.stalk += (0.3 - this.stalk) * Math.min(1, dt * 2); const on = this.state === 'sit' && this.mood === 'bird' && this.prey && !this.gone, near_ = on && Math.hypot(t[0] - o[0], t[1] - o[1], t[2] - o[2]) < 5; if (on || this.mood !== 'cat') this.stalk += ((on ? (near_ ? 1 : 0.6) : 0) - this.stalk) * Math.min(1, dt * (on ? 3.5 : 1.4)); if (on && near_ && this.chat <= 0 && this.rnd() < dt * 0.16) this.chat = 0.8 + this.rnd() * 1.3; this.chat = on ? Math.max(0, this.chat - dt) : 0; this.jaw = this.chat > 0 ? 0.35 + 0.65 * Math.max(0, Math.sin(this.time * 46)) * (Math.sin(this.time * 5.1) > -0.4 ? 1 : 0.2) : 0; }
     let y = 0, q = 0; if (t) { y = wrap(Math.atan2(t[1] - o[1], t[0] - o[0]) - this.face); q = -Math.atan2(t[2] - o[2], Math.hypot(t[0] - o[0], t[1] - o[1])); }
     if (this.state === 'sit') { const body = clamp(wrap((t && this.mood !== 'room' ? Math.atan2(t[1] - o[1], t[0] - o[0]) : this.home) - this.home), -0.5, 0.5); this.face = this.home; this.chest(clamp(body * 0.8, -0.36, 0.36), 0.9, dt); this.bend = this.turn = this.om = 0; } else { this.chest(0, 1.4, dt); }
     if (t) y -= this.twist;
